@@ -12,7 +12,6 @@ import android.graphics.Bitmap;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
-import android.hardware.HardwareBuffer;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
 import android.media.Image;
@@ -52,6 +51,7 @@ public class ScreenshotService extends Service {
     private Handler handler;
     private int width, height;
     private boolean busy = false;
+    private volatile boolean pendingSave = false;
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -121,12 +121,39 @@ public class ScreenshotService extends Service {
             width = m.widthPixels;
             height = m.heightPixels;
         }
-        long usage = HardwareBuffer.USAGE_CPU_READ_OFTEN | HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE;
-        reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3, usage);
+        reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2);
+        reader.setOnImageAvailableListener(r -> onFrame(), handler);
         virtualDisplay = projection.createVirtualDisplay("FloatingScreenshot",
                 width, height, dpi,
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
                 reader.getSurface(), null, handler);
+    }
+
+    private void onFrame() {
+        if (reader == null) return;
+        Image image = null;
+        try {
+            image = reader.acquireLatestImage();
+        } catch (Exception ignored) {
+        }
+        if (image == null) return;
+        if (pendingSave) {
+            pendingSave = false;
+            Bitmap bmp = toBitmap(image);
+            finishCapture(bmp);
+        } else {
+            image.close();
+        }
+    }
+
+    private void finishCapture(Bitmap bmp) {
+        button.setVisibility(View.VISIBLE);
+        busy = false;
+        if (bmp == null) {
+            toast("Screenshot नहीं मिला, दोबारा try करें");
+            return;
+        }
+        new Thread(() -> save(bmp)).start();
     }
 
     private void addFloatingButton() {
@@ -190,27 +217,22 @@ public class ScreenshotService extends Service {
     private void capture() {
         if (busy || reader == null) return;
         busy = true;
+        pendingSave = true;
+        // Hiding the button changes the screen, which forces a fresh frame
+        // to arrive at the listener (onFrame), so the button isn't in the shot.
         button.setVisibility(View.INVISIBLE);
-        Image old = reader.acquireLatestImage();
-        if (old != null) old.close();
-        handler.postDelayed(() -> grab(0), 350);
+        handler.postDelayed(this::captureFallback, 1500);
     }
 
-    private void grab(int attempt) {
-        if (reader == null) return;
-        Image img = reader.acquireLatestImage();
-        if (img == null && attempt < 3) {
-            handler.postDelayed(() -> grab(attempt + 1), 200);
-            return;
+    private void captureFallback() {
+        if (!pendingSave) return;
+        pendingSave = false;
+        Image img = null;
+        try {
+            img = reader == null ? null : reader.acquireLatestImage();
+        } catch (Exception ignored) {
         }
-        button.setVisibility(View.VISIBLE);
-        busy = false;
-        if (img == null) {
-            toast("Screenshot नहीं मिला, दोबारा try करें");
-            return;
-        }
-        final Bitmap bmp = toBitmap(img);
-        new Thread(() -> save(bmp)).start();
+        finishCapture(img == null ? null : toBitmap(img));
     }
 
     private Bitmap toBitmap(Image img) {
