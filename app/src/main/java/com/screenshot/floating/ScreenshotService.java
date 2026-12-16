@@ -12,6 +12,7 @@ import android.graphics.Bitmap;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
+import android.hardware.HardwareBuffer;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
 import android.media.Image;
@@ -120,7 +121,8 @@ public class ScreenshotService extends Service {
             width = m.widthPixels;
             height = m.heightPixels;
         }
-        reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2);
+        long usage = HardwareBuffer.USAGE_CPU_READ_OFTEN | HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE;
+        reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3, usage);
         virtualDisplay = projection.createVirtualDisplay("FloatingScreenshot",
                 width, height, dpi,
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
