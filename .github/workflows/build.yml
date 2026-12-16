@@ -4,6 +4,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -26,3 +29,12 @@ jobs:
         with:
           name: FloatingScreenshot-APK
           path: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Publish APK as release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk FloatingScreenshot.apk
+          gh release create "v1.${{ github.run_number }}" FloatingScreenshot.apk \
+            --title "Floating Screenshot v1.${{ github.run_number }}" \
+            --notes "APK डाउनलोड करके फ़ोन में install करें।" --latest
